@@ -37,9 +37,12 @@
             </thead>
             <tbody id="tableBody">
                 {% for c in clientes %}
-                <tr>
+                <tr class="cliente-row" data-cliente-id="{{ c.id_cliente }}" style="cursor: pointer;" onclick="toggleClienteProductos({{ c.id_cliente }})">
                     <td>{{ c.id_cliente }}</td>
-                    <td><strong>{{ c.nombre }}</strong></td>
+                    <td>
+                        <strong>{{ c.nombre }}</strong>
+                        <i id="chevron-{{ c.id_cliente }}" class="fa-solid fa-chevron-down" style="margin-left: 6px; font-size: 0.75rem; color: var(--text-light); transition: transform 0.2s;"></i>
+                    </td>
                     <td>{{ c.telefono }}</td>
                     <td>{{ c.email }}</td>
                     <td>
@@ -51,7 +54,7 @@
                             <span style="color: var(--text-light); font-size: 0.85rem;">Ninguno</span>
                         {% endif %}
                     </td>
-                    <td>
+                    <td onclick="event.stopPropagation();">
                         <!-- BOTÓN PARA ASIGNAR PRODUCTOS -->
                         <button class="btn-icon btn-asignar-productos" title="Asignar Productos" data-cliente-id="{{ c.id_cliente }}" data-cliente-name="{{ c.nombre|e }}" data-asignados="{{ c.productos_asignados|default([])|tojson|forceescape }}" style="color: #3498db;">
                             <i class="fa-solid fa-briefcase"></i>
@@ -63,6 +66,38 @@
                                 <i class="fa-solid fa-trash-can"></i>
                             </button>
                         </form>
+                    </td>
+                </tr>
+                <tr id="cliente-productos-{{ c.id_cliente }}" class="cliente-productos-row" style="display: none; background-color: var(--bg-body);">
+                    <td colspan="6" style="padding: 15px 20px;">
+                        <div style="font-size: 0.85rem; color: var(--text-light); margin-bottom: 10px;">
+                            <i class="fa-solid fa-box-open" style="color: var(--accent-color);"></i>
+                            Productos asignados a <strong style="color: var(--text-main);">{{ c.nombre }}</strong> (haz clic en un producto para ver sus características):
+                        </div>
+                        {% set asignados_ids = c.productos_asignados|default([]) %}
+                        {% if asignados_ids %}
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                            {% for p in productos %}
+                                {% if p.id_producto in asignados_ids %}
+                                <button type="button" onclick="openProductoDetalle({{ p.id_producto }})" style="display: flex; align-items: center; gap: 10px; background: var(--card-bg); border: 1px solid var(--border-light); border-radius: 10px; padding: 8px 14px; cursor: pointer; color: var(--text-main); text-align: left; transition: border-color 0.2s;">
+                                    {% if p.imagen %}
+                                    <img src="{{ p.imagen }}" style="width: 36px; height: 36px; border-radius: 6px; object-fit: cover;">
+                                    {% else %}
+                                    <span style="width: 36px; height: 36px; border-radius: 6px; background: var(--bg-body); display: inline-flex; align-items: center; justify-content: center; color: var(--text-light);"><i class="fa-regular fa-image"></i></span>
+                                    {% endif %}
+                                    <div>
+                                        <div style="font-weight: 600; font-size: 0.9rem;">{{ p.nombre_producto }}</div>
+                                        <div style="font-size: 0.75rem; color: var(--text-light);">Precio: ${{ p.precio }} &middot; Costura: ${{ p.pago_costura if p.pago_costura is defined else 0 }}</div>
+                                    </div>
+                                </button>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div style="color: var(--text-light); font-size: 0.85rem; font-style: italic;">
+                            Este cliente no tiene productos asignados. Usa el ícono <i class="fa-solid fa-briefcase" style="color: #3498db;"></i> para asignar productos.
+                        </div>
+                        {% endif %}
                     </td>
                 </tr>
                 {% else %}
@@ -102,20 +137,106 @@
     </div>
 </div>
 
+<!-- MODAL CARACTERÍSTICAS DEL PRODUCTO -->
+<div id="productoDetalleModal" onclick="if(event.target === this) closeProductoDetalle()" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 10000;">
+    <div style="background: var(--card-bg); padding: 25px; border-radius: 12px; max-width: 520px; width: 92%; max-height: 85vh; overflow-y: auto; border: 1px solid var(--border-light);">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+            <h3 style="margin: 0; color: var(--accent-color);"><i class="fa-solid fa-box-open"></i> <span id="detalleProdNombre"></span></h3>
+            <button type="button" onclick="closeProductoDetalle()" style="background: transparent; border: none; color: var(--text-light); font-size: 1.2rem; cursor: pointer;"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="detalleProdImgWrap" style="text-align: center; margin-bottom: 15px; display: none;">
+            <img id="detalleProdImg" src="" style="max-height: 160px; max-width: 100%; border-radius: 8px; object-fit: contain;">
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px;">
+            <div style="background: var(--bg-body); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border-light);">
+                <div style="font-size: 0.75rem; color: var(--text-light);">Precio Venta</div>
+                <strong id="detalleProdPrecio" style="color: var(--text-main); font-size: 1rem;"></strong>
+            </div>
+            <div style="background: var(--bg-body); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border-light);">
+                <div style="font-size: 0.75rem; color: var(--text-light);">Pago Costura</div>
+                <strong id="detalleProdCostura" style="color: #e67e22; font-size: 1rem;"></strong>
+            </div>
+            <div style="background: var(--bg-body); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border-light);">
+                <div style="font-size: 0.75rem; color: var(--text-light);">Stock</div>
+                <strong id="detalleProdStock" style="color: #27ae60; font-size: 1rem;"></strong>
+            </div>
+        </div>
+        <div style="background: var(--bg-body); padding: 15px; border-radius: 8px; border: 1px solid var(--border-light);">
+            <h4 style="margin: 0 0 10px 0; font-size: 0.9rem; color: var(--accent-color);"><i class="fa-solid fa-flask"></i> Materiales que usa (por unidad):</h4>
+            <ul id="detalleProdMateriales" style="margin: 0; padding-left: 20px; color: var(--text-main); font-size: 0.9rem;"></ul>
+        </div>
+        <div style="display: flex; justify-content: flex-end; margin-top: 18px;">
+            <button type="button" onclick="closeProductoDetalle()" class="btn-primary" style="padding: 8px 18px;">Cerrar</button>
+        </div>
+    </div>
+</div>
+
 <script>
+    const PRODUCTOS_DATA = {{ productos | tojson | safe }};
+    const INVENTARIO_INFO = JSON.parse('{{ inv_dict | tojson | safe }}');
+
+    function toggleClienteProductos(clienteId) {
+        const detailRow = document.getElementById(`cliente-productos-${clienteId}`);
+        const chevron = document.getElementById(`chevron-${clienteId}`);
+        if (!detailRow) return;
+        const isHidden = detailRow.style.display === 'none';
+        detailRow.style.display = isHidden ? 'table-row' : 'none';
+        if (chevron) chevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+
+    function openProductoDetalle(prodId) {
+        const prod = PRODUCTOS_DATA.find(p => Number(p.id_producto) === Number(prodId));
+        if (!prod) return;
+        document.getElementById('detalleProdNombre').innerText = prod.nombre_producto || '';
+        document.getElementById('detalleProdPrecio').innerText = `$${prod.precio ?? 0}`;
+        document.getElementById('detalleProdCostura').innerText = `$${prod.pago_costura ?? 0}`;
+        document.getElementById('detalleProdStock').innerText = `${prod.stock ?? 0} uds`;
+
+        const imgWrap = document.getElementById('detalleProdImgWrap');
+        const imgEl = document.getElementById('detalleProdImg');
+        if (prod.imagen) {
+            imgEl.src = prod.imagen;
+            imgWrap.style.display = 'block';
+        } else {
+            imgWrap.style.display = 'none';
+        }
+
+        const ul = document.getElementById('detalleProdMateriales');
+        ul.innerHTML = '';
+        const mats = prod.materiales || [];
+        if (mats.length === 0) {
+            ul.innerHTML = '<li style="color: var(--text-light); list-style: none; margin-left: -20px;">Sin materiales registrados para este producto.</li>';
+        } else {
+            mats.forEach(mat => {
+                const info = INVENTARIO_INFO[String(mat.id_material)];
+                const nombre = info ? info.nombre : `Material ID ${mat.id_material}`;
+                const unidad = mat.unidad || (info ? info.unidad : 'u');
+                const li = document.createElement('li');
+                li.style.marginBottom = '6px';
+                li.innerHTML = `<strong>${nombre}</strong>: ${mat.cantidad} ${unidad}`;
+                ul.appendChild(li);
+            });
+        }
+
+        document.getElementById('productoDetalleModal').style.display = 'flex';
+    }
+
+    function closeProductoDetalle() {
+        document.getElementById('productoDetalleModal').style.display = 'none';
+    }
+
     document.getElementById('searchInput').addEventListener('keyup', function() {
         const filter = this.value.toLowerCase();
-        const rows = document.getElementById('tableBody').getElementsByTagName('tr');
-        for (let i = 0; i < rows.length; i++) {
-            const cells = rows[i].getElementsByTagName('td');
+        const rows = document.querySelectorAll('#tableBody tr.cliente-row');
+        rows.forEach(row => {
+            const cells = row.getElementsByTagName('td');
+            const detailRow = document.getElementById(`cliente-productos-${row.dataset.clienteId}`);
             if (cells.length > 0) {
-                if (cells[0].textContent.toLowerCase().includes(filter) || cells[1].textContent.toLowerCase().includes(filter)) {
-                    rows[i].style.display = '';
-                } else {
-                    rows[i].style.display = 'none';
-                }
+                const match = cells[0].textContent.toLowerCase().includes(filter) || cells[1].textContent.toLowerCase().includes(filter);
+                row.style.display = match ? '' : 'none';
+                if (!match && detailRow) detailRow.style.display = 'none';
             }
-        }
+        });
     });
 
     function openAsignarModal(clienteId, clienteName, asignados) {

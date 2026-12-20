@@ -275,6 +275,8 @@ def home():
 def clientes_view():
     clientes = load_data('clientes.json')
     productos = load_data('productos.json')
+    inventario = load_data('inventario.json')
+    inv_dict = {str(i['id_inventario']): {'unidad': i.get('unidad_medida', 'u'), 'nombre': i['material']} for i in inventario}
     
     if request.method == 'POST':
         accion = request.form.get('accion')
@@ -301,11 +303,11 @@ def clientes_view():
         telefono = request.form.get('telefono', '').strip()
         email = request.form.get('email', '').strip()
         if not nombre or not validar_nombre(nombre) or not validar_telefono(telefono) or not validar_email(email):
-            return render_template('clientes.html', clientes=clientes, productos=productos, error="Datos inválidos.")
+            return render_template('clientes.html', clientes=clientes, productos=productos, inv_dict=inv_dict, error="Datos inválidos.")
         clientes.append({'id_cliente': len(clientes) + 1, 'nombre': nombre, 'telefono': telefono, 'email': email, 'productos_asignados': []})
         save_data('clientes.json', clientes)
         return redirect(url_for('clientes_view'))
-    return render_template('clientes.html', clientes=clientes, productos=productos, error=None)
+    return render_template('clientes.html', clientes=clientes, productos=productos, inv_dict=inv_dict, error=None)
 
 @app.route('/empleados', methods=['GET', 'POST'])
 @login_required
@@ -434,6 +436,12 @@ def productos_view():
             if precio <= 0: raise ValueError
         except:
             return render_template('productos.html', productos=productos, inventario=inventario, inv_dict=inv_dict, error="Precio inválido")
+
+        try:
+            pago_costura = float(request.form.get('pago_costura', '0') or '0')
+            if pago_costura < 0: raise ValueError
+        except:
+            return render_template('productos.html', productos=productos, inventario=inventario, inv_dict=inv_dict, error="Pago por costura inválido")
         
         imagen_url = ""
         if 'imagen_file' in request.files:
@@ -466,9 +474,12 @@ def productos_view():
                 for p in productos:
                     if p['id_producto'] == producto_id:
                         p['nombre_producto'], p['precio'] = nombre_producto, precio
+                        p['pago_costura'] = pago_costura
                         if imagen_url: p['imagen'] = imagen_url
-                        p['mostrar_como_nuevo'] = 'mostrar_como_nuevo' in request.form
-                        p['materiales'] = materiales_seleccionados
+                        if 'mostrar_como_nuevo' in request.form:
+                            p['mostrar_como_nuevo'] = True
+                        if mat_ids:
+                            p['materiales'] = materiales_seleccionados
                         break
                 save_data('productos.json', productos)
                 return redirect(url_for('productos_view'))
@@ -477,8 +488,9 @@ def productos_view():
             data = load_data('productos.json')
             data.append({
                 'id_producto': len(data) + 1, 'nombre_producto': nombre_producto, 'precio': precio,
+                'pago_costura': pago_costura,
                 'imagen': imagen_url, 'mostrar_como_nuevo': 'mostrar_como_nuevo' in request.form,
-                'materiales': materiales_seleccionados, 'stock': 0
+                'materiales': materiales_seleccionados, 'stock': int(request.form.get('stock', 0) or 0)
             })
             save_data('productos.json', data)
             registrar_actividad("Producto Nuevo", f"Se creó el producto '{nombre_producto}'.", "productos")
