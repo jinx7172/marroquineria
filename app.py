@@ -231,8 +231,7 @@ def registrar_actividad(accion, detalles, categoria):
     save_data('registro_actividad.json', logs)
 
 # --- ASEGURAR ADMIN ÚNICO ---
-def sync_from_github()
-ensure_admin_exists():
+def ensure_admin_exists():
     usuarios = load_data('usuarios.json')
     if not usuarios:
         admin = {
@@ -274,7 +273,7 @@ def configuracion_view():
     usuarios = load_data('usuarios.json')
     if not usuarios:
         sync_from_github()
-ensure_admin_exists()
+        ensure_admin_exists()
         usuarios = load_data('usuarios.json')
     admin = usuarios[0]
 
