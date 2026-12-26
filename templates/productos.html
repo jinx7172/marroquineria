@@ -142,18 +142,22 @@
         <div id="detailProdImgWrap" style="text-align: center; margin-bottom: 15px; display: none;">
             <img id="detailProdImg" src="" style="max-height: 160px; max-width: 100%; border-radius: 8px; object-fit: contain;">
         </div>
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px;">
+        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 18px;">
             <div style="background: var(--bg-body); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border-light);">
-                <div style="font-size: 0.75rem; color: var(--text-light);">Precio Venta</div>
+                <div style="font-size: 0.75rem; color: var(--text-light);">Pago del Producto (Venta)</div>
                 <strong id="detailProdPrecio" style="color: var(--text-main); font-size: 1rem;"></strong>
             </div>
             <div style="background: var(--bg-body); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border-light);">
-                <div style="font-size: 0.75rem; color: var(--text-light);">Pago Costura</div>
+                <div style="font-size: 0.75rem; color: var(--text-light);">Pago a Costurera</div>
                 <strong id="detailProdCostura" style="color: #e67e22; font-size: 1rem;"></strong>
             </div>
             <div style="background: var(--bg-body); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border-light);">
+                <div style="font-size: 0.75rem; color: var(--text-light);">Ganancia Neta</div>
+                <strong id="detailProdGanancia" style="color: #2ecc71; font-size: 1rem;"></strong>
+            </div>
+            <div style="background: var(--bg-body); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border-light);">
                 <div style="font-size: 0.75rem; color: var(--text-light);">Stock</div>
-                <strong id="detailProdStock" style="color: #27ae60; font-size: 1rem;"></strong>
+                <strong id="detailProdStock" style="color: #3498db; font-size: 1rem;"></strong>
             </div>
         </div>
         <div style="background: var(--bg-body); padding: 15px; border-radius: 8px; border: 1px solid var(--border-light);">
@@ -236,9 +240,13 @@
     function openProductDetailModal(prodId) {
         const prod = PRODUCTOS_LIST.find(p => Number(p.id_producto) === Number(prodId));
         if (!prod) return;
+        const precio = Number(prod.precio ?? 0);
+        const costura = Number(prod.pago_costura ?? 0);
+        const gananciaNeta = Number((precio - costura).toFixed(2));
         document.getElementById('detailProdName').innerText = prod.nombre_producto || '';
-        document.getElementById('detailProdPrecio').innerText = `$${prod.precio ?? 0}`;
-        document.getElementById('detailProdCostura').innerText = `$${prod.pago_costura ?? 0}`;
+        document.getElementById('detailProdPrecio').innerText = `$${precio}`;
+        document.getElementById('detailProdCostura').innerText = `$${costura}`;
+        document.getElementById('detailProdGanancia').innerText = `$${gananciaNeta}`;
         document.getElementById('detailProdStock').innerText = `${prod.stock ?? 0} uds`;
 
         const imgWrap = document.getElementById('detailProdImgWrap');
