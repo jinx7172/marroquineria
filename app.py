@@ -313,6 +313,7 @@ def clientes_view():
 @login_required
 def empleados_view():
     empleados = load_data('empleados.json')
+    productos = load_data('productos.json')
     if request.method == 'POST':
         accion = request.form.get('accion')
         if accion == 'eliminar':
@@ -322,13 +323,54 @@ def empleados_view():
                 save_data('empleados.json', empleados)
                 return redirect(url_for('empleados_view'))
             except: pass
+        if accion == 'asignar_trabajo':
+            try:
+                empleado_id = int(request.form.get('empleado_id'))
+                id_producto = int(request.form.get('id_producto'))
+                cantidad = int(request.form.get('cantidad', 0))
+                if cantidad <= 0: raise ValueError("Cantidad inválida")
+                prod = next((p for p in productos if p['id_producto'] == id_producto), None)
+                if not prod: raise ValueError("Producto no encontrado")
+                pago_unitario = float(prod.get('pago_costura', 0) or 0)
+                pago_total = round(pago_unitario * cantidad, 2)
+                for e in empleados:
+                    if e['id_empleado'] == empleado_id:
+                        trabajos = e.get('trabajos_asignados', [])
+                        nuevo_id = max([t.get('id_trabajo', 0) for t in trabajos], default=0) + 1
+                        trabajos.append({
+                            'id_trabajo': nuevo_id,
+                            'id_producto': id_producto,
+                            'nombre_producto': prod['nombre_producto'],
+                            'cantidad': cantidad,
+                            'pago_unitario': pago_unitario,
+                            'pago_total': pago_total,
+                            'fecha': datetime.date.today().isoformat()
+                        })
+                        e['trabajos_asignados'] = trabajos
+                        registrar_actividad("Trabajo Asignado", f"Se asignó {cantidad} uds de '{prod['nombre_producto']}' a {e['nombre']} (Pago: ${pago_total}).", "empleados")
+                        break
+                save_data('empleados.json', empleados)
+                return redirect(url_for('empleados_view'))
+            except Exception as ex:
+                return render_template('empleados.html', empleados=empleados, productos=productos, error=f"Error al asignar trabajo: {str(ex)}")
+        if accion == 'eliminar_trabajo':
+            try:
+                empleado_id = int(request.form.get('empleado_id'))
+                id_trabajo = int(request.form.get('id_trabajo'))
+                for e in empleados:
+                    if e['id_empleado'] == empleado_id:
+                        e['trabajos_asignados'] = [t for t in e.get('trabajos_asignados', []) if t.get('id_trabajo') != id_trabajo]
+                        break
+                save_data('empleados.json', empleados)
+                return redirect(url_for('empleados_view'))
+            except: pass
         nombre = request.form.get('nombre', '').strip()
         if not nombre or not validar_nombre(nombre):
-            return render_template('empleados.html', empleados=empleados, error="Datos inválidos.")
-        empleados.append({'id_empleado': len(empleados) + 1, 'nombre': nombre, 'cargo': request.form.get('cargo', ''), 'telefono': request.form.get('telefono', '').strip()})
+            return render_template('empleados.html', empleados=empleados, productos=productos, error="Datos inválidos.")
+        empleados.append({'id_empleado': len(empleados) + 1, 'nombre': nombre, 'cargo': request.form.get('cargo', ''), 'telefono': request.form.get('telefono', '').strip(), 'trabajos_asignados': []})
         save_data('empleados.json', empleados)
         return redirect(url_for('empleados_view'))
-    return render_template('empleados.html', empleados=empleados, error=None)
+    return render_template('empleados.html', empleados=empleados, productos=productos, error=None)
 
 @app.route('/proveedores', methods=['GET', 'POST'])
 @login_required

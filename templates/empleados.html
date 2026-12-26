@@ -37,16 +37,32 @@
     <div class="table-responsive">
         <table>
             <thead>
-                <tr><th>ID</th><th>Nombre</th><th>Cargo</th><th>Teléfono</th><th>Acciones</th></tr>
+                <tr><th>ID</th><th>Nombre</th><th>Cargo</th><th>Teléfono</th><th>Trabajo Asignado</th><th>Acciones</th></tr>
             </thead>
             <tbody id="tableBody">
                 {% for e in empleados %}
-                <tr>
+                <tr class="empleado-row" data-empleado-id="{{ e.id_empleado }}" style="cursor: pointer;" onclick="toggleEmpleadoTrabajos({{ e.id_empleado }})">
                     <td>{{ e.id_empleado }}</td>
-                    <td><strong>{{ e.nombre }}</strong></td>
+                    <td>
+                        <strong>{{ e.nombre }}</strong>
+                        <i id="emp-chevron-{{ e.id_empleado }}" class="fa-solid fa-chevron-down" style="margin-left: 6px; font-size: 0.75rem; color: var(--text-light); transition: transform 0.2s;"></i>
+                    </td>
                     <td>{{ e.cargo }}</td>
                     <td>{{ e.telefono }}</td>
                     <td>
+                        {% set trabajos = e.trabajos_asignados|default([]) %}
+                        {% if trabajos %}
+                            <span style="background: #3498db; color: #fff; padding: 3px 9px; border-radius: 12px; font-size: 0.75rem; font-weight: bold;">
+                                <i class="fa-solid fa-scissors"></i> {{ trabajos|length }} asignado(s)
+                            </span>
+                        {% else %}
+                            <span style="color: var(--text-light); font-size: 0.85rem;">Sin asignar</span>
+                        {% endif %}
+                    </td>
+                    <td onclick="event.stopPropagation();">
+                        <button type="button" class="btn-icon" title="Asignar Producto y Cantidad" onclick="openAsignarTrabajoModal({{ e.id_empleado }}, '{{ e.nombre|e }}')" style="color: #3498db;">
+                            <i class="fa-solid fa-briefcase"></i>
+                        </button>
                         <form method="POST" style="display:inline; background:none; padding:0; border:none; margin:0;" onsubmit="return confirm('¿Estás seguro de que deseas eliminar a este empleado?');">
                             <input type="hidden" name="accion" value="eliminar">
                             <input type="hidden" name="empleado_id" value="{{ e.id_empleado }}">
@@ -56,30 +72,133 @@
                         </form>
                     </td>
                 </tr>
+                <tr id="empleado-trabajos-{{ e.id_empleado }}" style="display: none; background-color: var(--bg-body);">
+                    <td colspan="6" style="padding: 15px 20px;">
+                        <div style="font-size: 0.85rem; color: var(--text-light); margin-bottom: 10px;">
+                            <i class="fa-solid fa-list-check" style="color: var(--accent-color);"></i>
+                            Trabajos asignados a <strong style="color: var(--text-main);">{{ e.nombre }}</strong>:
+                        </div>
+                        {% set trabajos = e.trabajos_asignados|default([]) %}
+                        {% if trabajos %}
+                        <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                            {% for t in trabajos %}
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--card-bg); border: 1px solid var(--border-light); border-radius: 10px; padding: 10px 14px; min-width: 240px;">
+                                <div>
+                                    <div style="font-weight: 600; color: var(--text-main); font-size: 0.9rem;">{{ t.nombre_producto }}</div>
+                                    <div style="font-size: 0.78rem; color: var(--text-light); margin-top: 2px;">
+                                        Cantidad: <strong style="color: var(--text-main);">{{ t.cantidad }} uds</strong>
+                                        &middot; Pago: <strong style="color: #e67e22;">${{ t.pago_total }}</strong>
+                                        {% if t.fecha %} &middot; {{ t.fecha }}{% endif %}
+                                    </div>
+                                </div>
+                                <form method="POST" style="margin: 0;" onsubmit="return confirm('¿Quitar este trabajo asignado?');">
+                                    <input type="hidden" name="accion" value="eliminar_trabajo">
+                                    <input type="hidden" name="empleado_id" value="{{ e.id_empleado }}">
+                                    <input type="hidden" name="id_trabajo" value="{{ t.id_trabajo }}">
+                                    <button type="submit" class="btn-icon" title="Quitar trabajo" style="color: #e74c3c;">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </form>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div style="color: var(--text-light); font-size: 0.85rem; font-style: italic;">
+                            No tiene trabajos asignados. Usa el ícono <i class="fa-solid fa-briefcase" style="color: #3498db;"></i> para asignar un producto y cantidad.
+                        </div>
+                        {% endif %}
+                    </td>
+                </tr>
                 {% else %}
-                <tr><td colspan="5" style="text-align:center; padding: 30px;">No hay empleados registrados aún.</td></tr>
+                <tr><td colspan="6" style="text-align:center; padding: 30px;">No hay empleados registrados aún.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
 
+<!-- MODAL ASIGNAR TRABAJO -->
+<div id="asignarTrabajoModal" onclick="if(event.target === this) closeAsignarTrabajoModal()" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 9999;">
+    <div style="background: var(--card-bg); padding: 25px; border-radius: 12px; max-width: 460px; width: 92%; border: 1px solid var(--border-light);">
+        <h3 style="margin-top: 0; color: var(--accent-color);"><i class="fa-solid fa-briefcase"></i> Asignar Trabajo a <span id="modalEmpleadoName"></span></h3>
+        <form method="POST">
+            <input type="hidden" name="accion" value="asignar_trabajo">
+            <input type="hidden" name="empleado_id" id="modalEmpleadoId" value="">
+
+            <div class="input-group" style="margin-bottom: 15px;">
+                <label>Producto *</label>
+                <select name="id_producto" id="selectProductoTrabajo" required onchange="actualizarPagoEstimado()" style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--border-light); background: var(--bg-body); color: var(--text-main);">
+                    <option value="">Seleccionar producto...</option>
+                    {% for p in productos %}
+                    <option value="{{ p.id_producto }}" data-costura="{{ p.pago_costura if p.pago_costura is defined else 0 }}">{{ p.nombre_producto }} (Costura: ${{ p.pago_costura if p.pago_costura is defined else 0 }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="input-group" style="margin-bottom: 15px;">
+                <label>Cantidad a trabajar *</label>
+                <input type="number" name="cantidad" id="inputCantidadTrabajo" min="1" placeholder="Ej: 10" required oninput="actualizarPagoEstimado()">
+            </div>
+
+            <div style="background: var(--bg-body); padding: 12px; border-radius: 8px; border: 1px solid var(--border-light); margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 0.85rem; color: var(--text-light);">Pago total estimado:</span>
+                <strong id="pagoEstimadoTexto" style="color: #e67e22; font-size: 1.05rem;">$0</strong>
+            </div>
+
+            <div style="display: flex; gap: 10px; justify-content: flex-end;">
+                <button type="button" onclick="closeAsignarTrabajoModal()" style="background: #95a5a6; padding: 10px 20px; border: none; color: white; border-radius: 8px; cursor: pointer;">Cancelar</button>
+                <button type="submit" class="btn-primary" style="padding: 10px 20px;">Asignar Trabajo</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
+    function toggleEmpleadoTrabajos(empId) {
+        const row = document.getElementById(`empleado-trabajos-${empId}`);
+        const chevron = document.getElementById(`emp-chevron-${empId}`);
+        if (!row) return;
+        const isHidden = row.style.display === 'none';
+        row.style.display = isHidden ? 'table-row' : 'none';
+        if (chevron) chevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+
+    function openAsignarTrabajoModal(empId, empName) {
+        document.getElementById('modalEmpleadoId').value = empId;
+        document.getElementById('modalEmpleadoName').innerText = empName;
+        document.getElementById('selectProductoTrabajo').value = '';
+        document.getElementById('inputCantidadTrabajo').value = '';
+        document.getElementById('pagoEstimadoTexto').innerText = '$0';
+        document.getElementById('asignarTrabajoModal').style.display = 'flex';
+    }
+
+    function closeAsignarTrabajoModal() {
+        document.getElementById('asignarTrabajoModal').style.display = 'none';
+    }
+
+    function actualizarPagoEstimado() {
+        const sel = document.getElementById('selectProductoTrabajo');
+        const opt = sel.options[sel.selectedIndex];
+        const costura = opt ? parseFloat(opt.getAttribute('data-costura') || '0') : 0;
+        const cant = parseInt(document.getElementById('inputCantidadTrabajo').value || '0', 10);
+        const total = cant > 0 ? Number((costura * cant).toFixed(2)) : 0;
+        document.getElementById('pagoEstimadoTexto').innerText = `$${total}`;
+    }
+
     document.getElementById('searchInput').addEventListener('keyup', function() {
         const filter = this.value.toLowerCase();
-        const rows = document.getElementById('tableBody').getElementsByTagName('tr');
-        for (let i = 0; i < rows.length; i++) {
-            const cells = rows[i].getElementsByTagName('td');
+        const rows = document.querySelectorAll('#tableBody tr.empleado-row');
+        rows.forEach(row => {
+            const cells = row.getElementsByTagName('td');
+            const detailRow = document.getElementById(`empleado-trabajos-${row.dataset.empleadoId}`);
             if (cells.length > 0) {
                 const id = cells[0].textContent.toLowerCase();
                 const name = cells[1].textContent.toLowerCase();
-                if (id.includes(filter) || name.includes(filter)) {
-                    rows[i].style.display = '';
-                } else {
-                    rows[i].style.display = 'none';
-                }
+                const match = id.includes(filter) || name.includes(filter);
+                row.style.display = match ? '' : 'none';
+                if (!match && detailRow) detailRow.style.display = 'none';
             }
-        }
+        });
     });
 </script>
 {% endblock %}
