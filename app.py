@@ -335,6 +335,7 @@ def clientes_view():
     clientes = load_data('clientes.json')
     productos = load_data('productos.json')
     inventario = load_data('inventario.json')
+    empleados = load_data('empleados.json')
     inv_dict = {str(i['id_inventario']): {'unidad': i.get('unidad_medida', 'u'), 'nombre': i['material']} for i in inventario}
     
     if request.method == 'POST':
@@ -362,11 +363,11 @@ def clientes_view():
         telefono = request.form.get('telefono', '').strip()
         email = request.form.get('email', '').strip()
         if not nombre or not validar_nombre(nombre) or not validar_telefono(telefono) or not validar_email(email):
-            return render_template('clientes.html', clientes=clientes, productos=productos, inv_dict=inv_dict, error="Datos inválidos.")
+            return render_template('clientes.html', clientes=clientes, productos=productos, inv_dict=inv_dict, empleados=empleados, error="Datos inválidos.")
         clientes.append({'id_cliente': len(clientes) + 1, 'nombre': nombre, 'telefono': telefono, 'email': email, 'productos_asignados': []})
         save_data('clientes.json', clientes)
         return redirect(url_for('clientes_view'))
-    return render_template('clientes.html', clientes=clientes, productos=productos, inv_dict=inv_dict, error=None)
+    return render_template('clientes.html', clientes=clientes, productos=productos, inv_dict=inv_dict, empleados=empleados, error=None)
 
 @app.route('/empleados', methods=['GET', 'POST'])
 @login_required
@@ -468,6 +469,7 @@ def proveedores_view():
 def productos_view():
     productos = load_data('productos.json')
     inventario = load_data('inventario.json')
+    empleados = load_data('empleados.json')
     
     # Creamos el diccionario seguro para JS
     inv_dict = {str(i['id_inventario']): {'unidad': i.get('unidad_medida', 'u'), 'nombre': i['material']} for i in inventario}
@@ -597,7 +599,7 @@ def productos_view():
             registrar_actividad("Producto Nuevo", f"Se creó el producto '{nombre_producto}'.", "productos")
             return redirect(url_for('productos_view'))
             
-    return render_template('productos.html', productos=productos, inventario=inventario, inv_dict=inv_dict, error=None)
+    return render_template('productos.html', productos=productos, inventario=inventario, inv_dict=inv_dict, empleados=empleados, error=None)
 
 @app.route('/inventario', methods=['GET', 'POST'])
 @login_required
