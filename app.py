@@ -26,7 +26,7 @@ app.config['PERMANENT_SESSION_LIFETIME'] = datetime.timedelta(days=30)
 
 # --- CONFIGURACIÓN DE GITHUB ---
 GITHUB_TOKEN = os.environ.get('GITHUB_TOKEN', None)
-GIST_ID = None
+GIST_ID = os.environ.get('GIST_ID', None)
 GIST_FILENAME = 'marcani_db.json'
 
 # --- CREDENCIALES POR DEFECTO DEL ADMIN ---
@@ -61,49 +61,94 @@ def obtener_cantidad_en_unidad_base(cantidad, unidad_dada, unidad_inventario):
     return cant_final
 
 # --- FUNCIONES DE SINCRO DE DATOS ---
-def sync_from_github():
+def _get_github_headers():
+    return {
+        "Authorization": f"token {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json"
+    }
+
+def find_existing_gist_id():
     global GIST_ID, GITHUB_TOKEN
-    if not GITHUB_TOKEN: return False
+    if not GITHUB_TOKEN:
+        GITHUB_TOKEN = os.environ.get('GITHUB_TOKEN', None)
+    if not GITHUB_TOKEN:
+        return None
+    if GIST_ID:
+        return GIST_ID
     token_path = os.path.join(DATA_DIR, 'github_config.json')
     if os.path.exists(token_path):
         try:
-            with open(token_path, 'r') as f:
+            with open(token_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
-                GIST_ID = config.get('gist_id')
-        except: pass
-    if not GIST_ID: return False
+                if config.get('gist_id'):
+                    GIST_ID = config['gist_id']
+                    return GIST_ID
+        except Exception as e:
+            print(f"[GitHub Sync] Error leyendo github_config.json: {e}", flush=True)
     try:
-        url = f"https://api.github.com/gists/{GIST_ID}"
-        headers = {"Authorization": f"token {GITHUB_TOKEN}"}
-        response = requests.get(url, headers=headers)
+        resp = requests.get("https://api.github.com/gists?per_page=100", headers=_get_github_headers(), timeout=10)
+        if resp.status_code == 200:
+            for g in resp.json():
+                if GIST_FILENAME in (g.get('files') or {}):
+                    GIST_ID = g['id']
+                    try:
+                        os.makedirs(DATA_DIR, exist_ok=True)
+                        with open(token_path, 'w', encoding='utf-8') as f:
+                            json.dump({'gist_id': GIST_ID}, f)
+                    except Exception:
+                        pass
+                    return GIST_ID
+        else:
+            print(f"[GitHub Sync] No se pudo listar gists (HTTP {resp.status_code}): {resp.text[:200]}", flush=True)
+    except Exception as e:
+        print(f"[GitHub Sync] Error buscando Gist existente: {e}", flush=True)
+    return None
+
+def sync_from_github():
+    global GIST_ID, GITHUB_TOKEN
+    if not GITHUB_TOKEN:
+        GITHUB_TOKEN = os.environ.get('GITHUB_TOKEN', None)
+    if not GITHUB_TOKEN:
+        return False
+    gist_id = find_existing_gist_id()
+    if not gist_id:
+        return False
+    try:
+        url = f"https://api.github.com/gists/{gist_id}"
+        response = requests.get(url, headers=_get_github_headers(), timeout=10)
         if response.status_code == 200:
             gist_data = response.json()
             files = gist_data.get('files', {})
             if GIST_FILENAME in files:
-                raw_url = files[GIST_FILENAME]['raw_url']
-                raw_response = requests.get(raw_url)
-                if raw_response.status_code == 200:
+                file_info = files[GIST_FILENAME]
+                if not file_info.get('truncated') and file_info.get('content'):
+                    contenido = json.loads(file_info['content'])
+                else:
+                    raw_response = requests.get(file_info['raw_url'], headers=_get_github_headers(), timeout=10)
+                    if raw_response.status_code != 200:
+                        return False
                     contenido = raw_response.json()
-                    for tabla, datos in contenido.items():
-                        filepath = os.path.join(DATA_DIR, f"{tabla}.json")
-                        with open(filepath, 'w', encoding='utf-8') as f:
-                            json.dump(datos, f, indent=4, ensure_ascii=False)
-                    return True
-    except: pass
+                os.makedirs(DATA_DIR, exist_ok=True)
+                for tabla, datos in contenido.items():
+                    filepath = os.path.join(DATA_DIR, f"{tabla}.json")
+                    with open(filepath, 'w', encoding='utf-8') as f:
+                        json.dump(datos, f, indent=4, ensure_ascii=False)
+                print(f"[GitHub Sync] Datos restaurados desde Gist {gist_id}.", flush=True)
+                return True
+        else:
+            print(f"[GitHub Sync] Error leyendo Gist {gist_id} (HTTP {response.status_code}).", flush=True)
+    except Exception as e:
+        print(f"[GitHub Sync] Error en sync_from_github: {e}", flush=True)
     return False
 
 def sync_to_github():
     global GIST_ID, GITHUB_TOKEN
-    if not GITHUB_TOKEN: return False
-    token_path = os.path.join(DATA_DIR, 'github_config.json')
-    if os.path.exists(token_path):
-        try:
-            with open(token_path, 'r') as f:
-                config = json.load(f)
-                GITHUB_TOKEN = config.get('token')
-                GIST_ID = config.get('gist_id')
-        except: pass
-    if not GITHUB_TOKEN: return False
+    if not GITHUB_TOKEN:
+        GITHUB_TOKEN = os.environ.get('GITHUB_TOKEN', None)
+    if not GITHUB_TOKEN:
+        print("[GitHub Sync] GITHUB_TOKEN no configurado; cambios solo locales.", flush=True)
+        return False
+    gist_id = find_existing_gist_id()
     all_data = {}
     json_files = ['clientes', 'productos', 'empleados', 'proveedores', 'inventario', 'ventas', 'usuarios', 'registro_actividad']
     for tabla in json_files:
@@ -111,23 +156,34 @@ def sync_to_github():
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
                 all_data[tabla] = json.load(f)
-        except: all_data[tabla] = []
+        except Exception:
+            all_data[tabla] = []
     try:
-        headers = {"Authorization": f"token {GITHUB_TOKEN}"}
-        payload = {"files": {GIST_FILENAME: {"content": json.dumps(all_data, indent=4)}}}
-        if GIST_ID:
-            url = f"https://api.github.com/gists/{GIST_ID}"
-            requests.patch(url, headers=headers, json=payload)
+        headers = _get_github_headers()
+        payload = {"files": {GIST_FILENAME: {"content": json.dumps(all_data, indent=4, ensure_ascii=False)}}}
+        if gist_id:
+            url = f"https://api.github.com/gists/{gist_id}"
+            resp = requests.patch(url, headers=headers, json=payload, timeout=10)
+            if resp.status_code != 200:
+                print(f"[GitHub Sync] Error actualizando Gist {gist_id} (HTTP {resp.status_code}): {resp.text[:200]}", flush=True)
+                return False
         else:
             payload["public"] = False
+            payload["description"] = "Marcani DB Sync"
             url = "https://api.github.com/gists"
-            response = requests.post(url, headers=headers, json=payload)
-            if response.status_code == 201:
-                GIST_ID = response.json()['id']
-                with open(token_path, 'w') as f:
-                    json.dump({'token': GITHUB_TOKEN, 'gist_id': GIST_ID}, f)
+            resp = requests.post(url, headers=headers, json=payload, timeout=10)
+            if resp.status_code == 201:
+                GIST_ID = resp.json()['id']
+                token_path = os.path.join(DATA_DIR, 'github_config.json')
+                with open(token_path, 'w', encoding='utf-8') as f:
+                    json.dump({'gist_id': GIST_ID}, f)
+            else:
+                print(f"[GitHub Sync] Error creando Gist (HTTP {resp.status_code}): {resp.text[:200]}", flush=True)
+                return False
         return True
-    except: return False
+    except Exception as e:
+        print(f"[GitHub Sync] Error en sync_to_github: {e}", flush=True)
+        return False
 
 # --- FUNCIONES DE BASE DE DATOS ---
 def load_data(filename):
@@ -175,7 +231,8 @@ def registrar_actividad(accion, detalles, categoria):
     save_data('registro_actividad.json', logs)
 
 # --- ASEGURAR ADMIN ÚNICO ---
-def ensure_admin_exists():
+def sync_from_github()
+ensure_admin_exists():
     usuarios = load_data('usuarios.json')
     if not usuarios:
         admin = {
@@ -184,6 +241,7 @@ def ensure_admin_exists():
         }
         save_data('usuarios.json', [admin])
 
+sync_from_github()
 ensure_admin_exists()
 
 # --- RUTAS DE AUTENTICACIÓN ---
@@ -215,7 +273,8 @@ def logout():
 def configuracion_view():
     usuarios = load_data('usuarios.json')
     if not usuarios:
-        ensure_admin_exists()
+        sync_from_github()
+ensure_admin_exists()
         usuarios = load_data('usuarios.json')
     admin = usuarios[0]
 
